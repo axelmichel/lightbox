@@ -81,6 +81,8 @@ public final class GenerationModel {
     public private(set) var nodeErrors: [Int: String] = [:]
     /// What the pictures of the running generation record of their workflow.
     private var runRecord: WorkflowRun?
+    /// Which of the variants being made runs now ("Variant 2 of 4").
+    private var variantLabel: String?
 
     public var isRunning: Bool {
         if case .running = state { return true }
@@ -192,6 +194,52 @@ public final class GenerationModel {
                     return (image.data, own)
                 }, guides: guideImages, workflow: self?.runRecord)
         }
+    }
+
+    /// Make `count` variants of a gallery picture, each with its own seed,
+    /// one after the other; each goes into the gallery when it is done.
+    /// Uses the picture's recipe with its preset as it is now, not the form.
+    public func makeVariants(of item: GalleryItem, strength: Double, count: Int, _ app: AppModel) {
+        guard !isRunning else { return }
+        guard let client = app.client else { return fail("Not connected to ComfyUI. Check the Settings.") }
+        guard let png = app.gallery.pngData(item.id) else { return fail("The picture's file is missing.") }
+        let preset = app.library.presets.first { $0.id == item.recipe.preset.id } ?? item.recipe.preset
+        let seeds = (0..<max(1, count)).map { _ in Int.random(in: 0...Int(UInt32.max)) }
+        let runs: [Variants.Run]
+        switch Variants.plan(
+            of: item, png: png, preset: preset, strength: strength, seeds: seeds, rating: app.library.rating,
+            catalog: app.catalog, server: app.serverAddress)
+        {
+        case .success(let r): runs = r
+        case .failure(let problem): return fail(problem.message)
+        }
+        totalSteps = preset.steps
+        runRecord = nil
+        let gallery = app.gallery
+        let catalog = app.catalog
+        let events = AsyncThrowingStream<GenerationEvent, Error> { continuation in
+            let task = Task { @MainActor [weak self] in
+                defer { self?.variantLabel = nil }
+                do {
+                    for (i, run) in runs.enumerated() {
+                        self?.variantLabel = runs.count > 1 ? "Variant \(i + 1) of \(runs.count)" : "Variant"
+                        for try await event in client.generate(run.request, catalog: catalog) {
+                            switch event {
+                            case .finished(let images): gallery.add(images.map { ($0.data, run.recipe) })
+                            case .cancelled: return continuation.finish()
+                            default: continuation.yield(event)
+                            }
+                        }
+                    }
+                    continuation.yield(.finished([]))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+        run(events) { _ in }
     }
 
     /// What a run of the form sends, and what the gallery keeps of it.
@@ -595,20 +643,20 @@ public final class GenerationModel {
     private func handle(_ event: GenerationEvent, finished: ([GeneratedImage]) -> Void) {
         switch event {
         case .uploading:
-            state = .running("Uploading the guide pictures…")
+            state = .running(labelled(variantLabel == nil ? "Uploading the guide pictures…" : "Uploading the picture…"))
         case .queued:
-            state = .running("Waiting in the ComfyUI queue…")
+            state = .running(labelled("Waiting in the ComfyUI queue…"))
         case .started:
-            state = .running("Starting…")
+            state = .running(labelled("Starting…"))
         case .stage(let type):
             stage = Self.stageName(type) ?? stage
-            state = .running(stage)
+            state = .running(labelled(stage))
         case .node(let id):
             runningNode = GraphSend.viewNode(id)
         case .progress(let value, let total):
             step = value
             totalSteps = total
-            state = .running("\(stage.isEmpty ? "Drawing" : stage) · step \(value) of \(total)")
+            state = .running(labelled("\(stage.isEmpty ? "Drawing" : stage) · step \(value) of \(total)"))
         case .preview(let data):
             if let image = decode(data) { preview = image }
         case .finished(let images):
@@ -619,6 +667,11 @@ public final class GenerationModel {
         case .cancelled:
             state = .idle
         }
+    }
+
+    /// `text` after the variant running, if any.
+    private func labelled(_ text: String) -> String {
+        variantLabel.map { "\($0) · \(text)" } ?? text
     }
 
     static func stageName(_ classType: String) -> String? {

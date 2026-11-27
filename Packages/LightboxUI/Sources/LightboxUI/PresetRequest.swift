@@ -70,7 +70,7 @@ extension GenerationPreset {
     func request(
         _ prompt: ComposedPrompt, seed: Int, width: Int? = nil, height: Int? = nil, batchSize: Int = 1,
         guides: [GuideRequest] = [], faceFix: DetailerRequest? = nil, handFix: DetailerRequest? = nil,
-        inpaint: InpaintSource? = nil
+        inpaint: InpaintSource? = nil, variation: VariationSource? = nil
     ) -> GenerationRequest {
         GenerationRequest(
             checkpoint: checkpoint, vae: vae,
@@ -78,6 +78,6 @@ extension GenerationPreset {
             positive: prompt.positive, negative: prompt.negative, width: width ?? self.width,
             height: height ?? self.height, steps: steps, cfg: cfg, sampler: sampler, scheduler: scheduler, seed: seed,
             batchSize: max(1, batchSize), clipSkip: clipSkip, guides: guides, faceFix: faceFix, handFix: handFix,
-            inpaint: inpaint, split: splitRequest(negative: prompt.negative))
+            inpaint: inpaint, variation: variation, split: splitRequest(negative: prompt.negative))
     }
 }

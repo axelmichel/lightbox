@@ -45,6 +45,7 @@ A Mac and iPad app for generating pictures with a ComfyUI server and keeping the
 - **Search:** the search field in the gallery's bar (⌘F) finds pictures by every word in their prompt, negative, preset, model, LoRAs, seed or tags; `#word` looks only in the tags, "quoted words" are found together. It searches the folder or tag shown, or *All Pictures*.
 - **Full view:** double-click (Mac) or tap (iPad) a picture. Step through the pictures with ← →, the side buttons, a swipe, or the strip at the bottom. Pinch or double-click to zoom. The info panel shows the prompt as typed, the prompt as sent, and all settings.
 - **Reuse:** *Use Settings* (info panel or context menu) fills the Generate panel with the picture's preset, size, prompt, negative, guides (with their pictures), LoRAs, face/hand fix and seed. *New Seed* does the same with a random seed, and *Use Seed* sets only the seed. A deleted preset is added back from the picture. *Copy All Settings* copies them as JSON.
+- **Variants:** *Make Variants…* (info panel or context menu) makes pictures close to one in the gallery: it is sampled again with new seeds, the same prompt and its preset. *Change* sets how much may change: up to about 30 % faces, hands and textures, above 50 % poses and things start to move. Each variant notes the picture it came from.
 - **Content rating** (Settings): *All ages*, *Teen* or *Mature* decide which sexual terms are allowed. Sexual content involving minors is refused at every rating.
 
 ## Requirements

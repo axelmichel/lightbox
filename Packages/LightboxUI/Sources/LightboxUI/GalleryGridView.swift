@@ -15,6 +15,7 @@ struct GalleryGridView: View {
     @State private var newFolderFor: Set<UUID>?
     @State private var newFolderName = ""
     @State private var tagging: Set<UUID>?
+    @State private var varying: GalleryItem?
     @AppStorage(PanelKeys.generate) private var showGenerate = true
     /// All Pictures in sections, one per folder.
     @AppStorage("galleryGroupByFolder") private var groupByFolder = false
@@ -65,6 +66,7 @@ struct GalleryGridView: View {
         .sheet(isPresented: Binding(get: { tagging != nil }, set: { if !$0 { tagging = nil } })) {
             TagsSheet(ids: tagging ?? [])
         }
+        .sheet(item: $varying) { VariantsSheet(item: $0) }
         #if os(macOS)
             .onDeleteCommand { if !gallery.selection.isEmpty { deleting = gallery.selection } }
         #endif
@@ -208,6 +210,10 @@ struct GalleryGridView: View {
                 app.useSettings(of: item.recipe, includingSeed: false)
             }
             Button("Use Seed", systemImage: "number") { app.useSeed(of: item.recipe) }
+            if !item.isCutOut {
+                Button("Make Variants…", systemImage: "square.stack.3d.down.right") { varying = item }
+                    .disabled(app.generation.isRunning)
+            }
             Button("Copy Prompt", systemImage: "doc.on.doc") { Pasteboard.copy(item.recipe.prompt) }
             Divider()
         }

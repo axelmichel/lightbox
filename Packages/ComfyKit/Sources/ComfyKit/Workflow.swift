@@ -229,6 +229,26 @@ public struct InpaintSource: Equatable, Sendable {
     }
 }
 
+/// Make a variant of a picture (image to image): the picture is encoded
+/// instead of starting from noise and sampled again as a whole, so a low
+/// `denoise` keeps it and changes only details.
+public struct VariationSource: Equatable, Sendable {
+    /// PNG.
+    public var image: Data
+    /// How much may change (0…1).
+    public var denoise: Double
+    /// Base of the file name in ComfyUI's input folder.
+    public var filename: String
+    /// The name after upload.
+    public var imageName = ""
+
+    public init(image: Data, denoise: Double, filename: String) {
+        self.image = image
+        self.denoise = denoise
+        self.filename = filename
+    }
+}
+
 /// A model that comes as separate files instead of one checkpoint (Flux,
 /// Z-Image): the diffusion model, its text encoders and the VAE. GGUF
 /// files (`.gguf`) are loaded with the ComfyUI-GGUF nodes.
@@ -300,11 +320,13 @@ public struct SplitModelRequest: Equatable, Sendable {
     }
 }
 
-/// One generation, in ComfyUI terms: text to image, or with `inpaint`
-/// part of a picture painted again.
+/// One generation, in ComfyUI terms: text to image, with `inpaint` part
+/// of a picture painted again, or with `variation` a picture changed a little.
 public struct GenerationRequest: Equatable, Sendable {
     /// It has pictures to upload first.
-    public var hasPictures: Bool { !guides.isEmpty || inpaint != nil || !references.isEmpty }
+    public var hasPictures: Bool {
+        !guides.isEmpty || inpaint != nil || variation != nil || !references.isEmpty
+    }
 
     /// Ignored when `split` is set.
     public var checkpoint: String
@@ -327,6 +349,9 @@ public struct GenerationRequest: Equatable, Sendable {
     public var handFix: DetailerRequest?
     /// Paint part of a picture again instead of a new one; one picture per run.
     public var inpaint: InpaintSource?
+    /// Sample a picture again instead of a new one; one picture per run.
+    /// Ignored with `inpaint`.
+    public var variation: VariationSource?
     /// Load the model from separate files instead of `checkpoint`.
     public var split: SplitModelRequest?
     /// Pictures to edit (edit models such as Flux 2): each is encoded and
@@ -338,7 +363,8 @@ public struct GenerationRequest: Equatable, Sendable {
         negative: String, width: Int = 1024, height: Int = 1024, steps: Int = 25, cfg: Double = 6,
         sampler: String = "dpmpp_2m", scheduler: String = "karras", seed: Int, batchSize: Int = 1,
         clipSkip: Int = 1, guides: [GuideRequest] = [], faceFix: DetailerRequest? = nil,
-        handFix: DetailerRequest? = nil, inpaint: InpaintSource? = nil, split: SplitModelRequest? = nil
+        handFix: DetailerRequest? = nil, inpaint: InpaintSource? = nil, variation: VariationSource? = nil,
+        split: SplitModelRequest? = nil
     ) {
         self.checkpoint = checkpoint
         self.vae = vae
@@ -358,6 +384,7 @@ public struct GenerationRequest: Equatable, Sendable {
         self.faceFix = faceFix
         self.handFix = handFix
         self.inpaint = inpaint
+        self.variation = variation
         self.split = split
     }
 }
@@ -366,7 +393,8 @@ public enum WorkflowBuilder {
     /// Checkpoint (or split model) → LoRAs → (CLIP skip or sampling shift)
     /// → prompts (with Flux guidance) → IP-Adapters and ControlNets →
     /// KSampler → VAE decode → face/hand fix → PreviewImage.
-    /// With `inpaint` the KSampler starts from the encoded picture, masked.
+    /// With `inpaint` the KSampler starts from the encoded picture, masked;
+    /// with `variation` from the encoded picture as a whole.
     /// Preview images live in ComfyUI's temp folder, so nothing piles up in
     /// its output folder.
     public static func txt2img(_ r: GenerationRequest, catalog: ComfyCatalog) -> WorkflowGraph {
@@ -521,6 +549,12 @@ public enum WorkflowBuilder {
             latent = Output(
                 node: g.add(
                     NodeRole(.inpaint), "SetLatentNoiseMask", ["samples": .link(encoded, 0), "mask": .link(mask, 0)]),
+                slot: 0)
+            denoise = min(max(source.denoise, 0.05), 1)
+        } else if let source = r.variation {
+            let pixels = g.add(NodeRole(.variation, .image), "LoadImage", ["image": .string(source.imageName)])
+            latent = Output(
+                node: g.add(NodeRole(.variation), "VAEEncode", ["pixels": .link(pixels, 0), "vae": vae.input]),
                 slot: 0)
             denoise = min(max(source.denoise, 0.05), 1)
         } else {

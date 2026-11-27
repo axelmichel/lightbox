@@ -9,6 +9,7 @@ struct RecipeInfoView: View {
     var onUse: () -> Void = {}
     @Environment(AppModel.self) private var app
     @State private var showSent = false
+    @State private var makingVariants = false
     /// The guide pictures, by file name.
     @State private var guideImages: [String: CGImage] = [:]
 
@@ -54,6 +55,12 @@ struct RecipeInfoView: View {
                         Button("Use Seed", systemImage: "number") { app.useSeed(of: r) }
                     }
                     .buttonStyle(.bordered)
+                    if !item.isCutOut {
+                        Button("Make Variants…", systemImage: "square.stack.3d.down.right") { makingVariants = true }
+                            .help("Pictures close to this one: it is sampled again with new seeds")
+                            .buttonStyle(.bordered)
+                            .disabled(app.generation.isRunning)
+                    }
                 }
 
                 text("Prompt", r.prompt)
@@ -86,6 +93,7 @@ struct RecipeInfoView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
+        .sheet(isPresented: $makingVariants) { VariantsSheet(item: item) }
         .task(id: item.id) {
             let store = app.gallery.store
             let recipe = item.recipe

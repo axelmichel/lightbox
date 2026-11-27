@@ -49,6 +49,10 @@ public struct GenerationRecipe: Codable, Hashable, Sendable {
     public var handDetector: String?
     /// ComfyUI server address and version, for reference.
     public var server: String?
+    /// For a variant: the gallery picture it was made from, and how much
+    /// it was allowed to change (the sampler's denoise, 0…1).
+    public var variantOf: UUID?
+    public var variantStrength: Double?
 
     public init(
         input: PromptInput, sent: ComposedPrompt, seed: Int, batchIndex: Int = 0, finish: FinishSettings,
@@ -86,6 +90,8 @@ public struct GenerationRecipe: Codable, Hashable, Sendable {
         faceDetector = try c.decodeIfPresent(String.self, forKey: .faceDetector)
         handDetector = try c.decodeIfPresent(String.self, forKey: .handDetector)
         server = try c.decodeIfPresent(String.self, forKey: .server)
+        variantOf = try c.decodeIfPresent(UUID.self, forKey: .variantOf)
+        variantStrength = try c.decodeIfPresent(Double.self, forKey: .variantStrength)
     }
 
     /// Labelled lines for the info panel, in reading order.
@@ -103,6 +109,9 @@ public struct GenerationRecipe: Codable, Hashable, Sendable {
         ]
         if p.clipSkip > 1 { rows.append(("CLIP skip", String(p.clipSkip))) }
         if let vae = p.vae, !vae.isEmpty { rows.append(("VAE", vae)) }
+        if let variantStrength {
+            rows.append(("Variant", "Changed by \(Int((variantStrength * 100).rounded()))%"))
+        }
         for l in sent.loras {
             let w = l.weight.formatted(.number.precision(.fractionLength(0...2)))
             let c = l.clipWeight.formatted(.number.precision(.fractionLength(0...2)))

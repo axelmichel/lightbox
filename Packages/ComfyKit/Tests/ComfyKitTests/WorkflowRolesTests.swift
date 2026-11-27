@@ -4,7 +4,7 @@ import Testing
 @testable import ComfyKit
 
 /// Requests covering every way `WorkflowBuilder` builds a graph: both
-/// loaders, LoRAs, guides, fix passes, inpainting and edit references.
+/// loaders, LoRAs, guides, fix passes, inpainting, variants and edit references.
 func requests() throws -> [(name: String, request: GenerationRequest)] {
     let c = try kritaCatalog()
     func guide(_ kind: ControlKind, _ file: String, arch: ModelArch = .illustrious, extract: Bool = true) throws
@@ -21,6 +21,8 @@ func requests() throws -> [(name: String, request: GenerationRequest)] {
     var inpaint = InpaintSource(image: Data([1]), mask: Data([2]), denoise: 0.6, filename: "edit")
     inpaint.imageName = "lightbox/edit.png"
     inpaint.maskName = "lightbox/edit-mask.png"
+    var variation = VariationSource(image: Data([1]), denoise: 0.35, filename: "variant")
+    variation.imageName = "lightbox/variant.png"
     var reference = ReferenceImage(image: Data([1]), filename: "ref")
     reference.imageName = "lightbox/ref.png"
 
@@ -49,6 +51,10 @@ func requests() throws -> [(name: String, request: GenerationRequest)] {
     inpainted.inpaint = inpaint
     inpainted.faceFix = face
 
+    var varied = base
+    varied.variation = variation
+    varied.faceFix = face
+
     var flux = base
     flux.cfg = 1
     flux.faceFix = face
@@ -73,12 +79,14 @@ func requests() throws -> [(name: String, request: GenerationRequest)] {
     flux2Edit.references = [reference]
     var flux2Inpaint = flux2
     flux2Inpaint.inpaint = inpaint
+    var flux2Variant = flux2
+    flux2Variant.variation = variation
 
     return [
         ("checkpoint", checkpoint), ("checkpoint_guides_fixes", guided), ("checkpoint_union", union),
-        ("checkpoint_inpaint", inpainted),
+        ("checkpoint_inpaint", inpainted), ("checkpoint_variant", varied),
         ("flux", flux), ("zimage", zImage), ("flux2", flux2), ("flux2_edit", flux2Edit),
-        ("flux2_inpaint", flux2Inpaint),
+        ("flux2_inpaint", flux2Inpaint), ("flux2_variant", flux2Variant),
     ]
 }
 

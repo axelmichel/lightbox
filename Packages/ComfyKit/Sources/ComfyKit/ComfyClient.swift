@@ -198,7 +198,7 @@ public struct ComfyClient: Sendable {
         }
     }
 
-    /// `request` with its pictures (guides, references, inpainting) in
+    /// `request` with its pictures (guides, references, inpainting, variation) in
     /// ComfyUI's input folder, and their names set.
     public func uploadPictures(_ request: GenerationRequest) async throws -> GenerationRequest {
         var request = request
@@ -210,6 +210,8 @@ public struct ComfyClient: Sendable {
         if let source = request.inpaint {
             request.inpaint?.imageName = try await upload(image: source.image, filename: "\(source.filename).png")
             request.inpaint?.maskName = try await upload(image: source.mask, filename: "\(source.filename)-mask.png")
+        } else if let source = request.variation {
+            request.variation?.imageName = try await upload(image: source.image, filename: "\(source.filename).png")
         }
         for i in request.guides.indices {
             let guide = request.guides[i]

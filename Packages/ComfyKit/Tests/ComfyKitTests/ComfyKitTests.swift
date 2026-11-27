@@ -316,6 +316,30 @@ private func expectKnownInputs(_ g: WorkflowGraph, _ c: ComfyCatalog) throws {
     }
 }
 
+@Test func variantsStartFromTheWholePicture() throws {
+    let c = try kritaCatalog()
+    var r = request()
+    r.variation = VariationSource(image: Data([1]), denoise: 0.35, filename: "variant")
+    r.variation?.imageName = "lightbox/variant.png"
+    #expect(r.hasPictures)
+    let g = WorkflowBuilder.txt2img(r, catalog: c)
+    #expect(g.ids(of: "EmptyLatentImage").isEmpty)
+    #expect(g.ids(of: "SetLatentNoiseMask").isEmpty && g.ids(of: "LoadImageMask").isEmpty)
+    let load = try #require(g.ids(of: "LoadImage").first)
+    #expect(g.nodes[load]?.inputs["image"] == .string("lightbox/variant.png"))
+    let encode = try #require(g.ids(of: "VAEEncode").first)
+    #expect(link(g.nodes[encode]?.inputs["pixels"]) == load)
+    let sampler = try #require(g.ids(of: "KSampler").first.flatMap { g.nodes[$0] })
+    #expect(link(sampler.inputs["latent_image"]) == encode)
+    #expect(sampler.inputs["denoise"] == .double(0.35))
+    try expectKnownInputs(g, c)
+
+    // Inpainting wins when both are set.
+    r.inpaint = InpaintSource(image: Data(), mask: Data(), denoise: 0.6, filename: "x")
+    let both = WorkflowBuilder.txt2img(r, catalog: c)
+    #expect(both.ids(of: "SetLatentNoiseMask").count == 1 && both.ids(of: "LoadImage").count == 1)
+}
+
 @Test func buildsGuidesAndChainsThem() throws {
     let c = try kritaCatalog()
     let pose = try ControlResolver.resolve(.depth, arch: .sdxl, catalog: c).get()  // union

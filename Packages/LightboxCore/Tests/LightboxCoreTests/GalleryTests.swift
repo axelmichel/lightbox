@@ -123,6 +123,23 @@ private let png = Data(
     #expect(try JSONDecoder.gallery.decode(GenerationRecipe.self, from: old).guides.isEmpty)
 }
 
+@Test func variantsRememberTheirOriginal() throws {
+    var r = try recipe()
+    #expect(!r.details.contains { $0.label == "Variant" })
+    let original = UUID()
+    (r.variantOf, r.variantStrength) = (original, 0.35)
+    #expect(r.details.contains { $0.label == "Variant" && $0.value == "Changed by 35%" })
+    let data = try JSONEncoder.gallery.encode(r)
+    let read = try JSONDecoder.gallery.decode(GenerationRecipe.self, from: data)
+    #expect(read == r && read.variantOf == original)
+
+    var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    (object["variantOf"], object["variantStrength"]) = (nil, nil)
+    let old = try JSONDecoder.gallery.decode(
+        GenerationRecipe.self, from: try JSONSerialization.data(withJSONObject: object))
+    #expect(old.variantOf == nil && old.variantStrength == nil)
+}
+
 @Test func recipesKeepTheirStyles() throws {
     let film = try #require(StyleModifier.builtIns.first { $0.category == .film })
     let input = PromptInput(

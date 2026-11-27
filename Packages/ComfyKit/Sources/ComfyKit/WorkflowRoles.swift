@@ -8,7 +8,7 @@ public struct NodeRole: Hashable, Sendable, CustomStringConvertible {
     public enum Kind: String, CaseIterable, Sendable {
         case checkpoint, diffusionModel, textEncoders, vae, lora, shift, clipSkip
         case positive, guidance, reference, negative
-        case guide, latent, inpaint, sampler, vaeDecode, faceFix, handFix, output
+        case guide, latent, inpaint, variation, sampler, vaeDecode, faceFix, handFix, output
     }
 
     /// A helper node of a role made of several; the main node has none.

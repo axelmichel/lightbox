@@ -46,7 +46,7 @@ public struct GraphSettings: Equatable, Sendable {
     /// `nil` when the negative is zeroed out (Flux).
     public var negative: String?
     public var guidance: Double?
-    /// `nil` when inpainting, which takes the size of the picture.
+    /// `nil` when inpainting or making a variant, which take the size of the picture.
     public var width: Int?
     public var height: Int?
     public var batchSize: Int?
@@ -83,11 +83,12 @@ public struct GraphSettings: Equatable, Sendable {
         loras = r.loras
         positive = r.positive
         negative = r.split?.zeroNegative == true ? nil : r.negative
-        if r.inpaint == nil || flux2 { (width, height) = (r.width, r.height) }
-        if r.inpaint == nil { batchSize = max(1, r.batchSize) }
+        let source = r.inpaint.map(\.denoise) ?? r.variation.map(\.denoise)
+        if source == nil || flux2 { (width, height) = (r.width, r.height) }
+        if source == nil { batchSize = max(1, r.batchSize) }
         (seed, steps, cfg, sampler) = (r.seed, r.steps, r.cfg, r.sampler)
         scheduler = flux2 ? nil : r.scheduler
-        if let source = r.inpaint { denoise = min(max(source.denoise, 0.05), 1) }
+        if let source { denoise = min(max(source, 0.05), 1) }
         for (i, g) in r.guides.enumerated() {
             guides[i] = Guide(strength: g.strength, start: g.startPercent, end: g.endPercent)
         }
@@ -142,12 +143,15 @@ public struct ManagedGraph: Equatable, Sendable {
         }
         needed += [NodeRole(.positive), NodeRole(.negative), NodeRole(.sampler), NodeRole(.vaeDecode)]
         needed.append(NodeRole(.output))
-        if !roles.contains(NodeRole(.inpaint)) { needed.append(NodeRole(.latent)) }
+        if !roles.contains(NodeRole(.inpaint)), !roles.contains(NodeRole(.variation)) {
+            needed.append(NodeRole(.latent))
+        }
         if samplerType == "SamplerCustomAdvanced" {
             needed += [.noise, .guider, .select, .scheduler].map { NodeRole(.sampler, $0) }
         }
         let parts: [NodeRole.Kind: [NodeRole.Part]] = [
             .guide: [.image, .loader], .reference: [.image, .encode], .inpaint: [.image, .encode, .mask],
+            .variation: [.image],
             .faceFix: [.detector], .handFix: [.detector],
         ]
         for role in roles where role.part == nil {
