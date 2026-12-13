@@ -118,10 +118,23 @@ struct PromptField: View {
 
 /// A format menu (3:2, 16:9, …) and width and height fields, rounded to
 /// multiples of 8 as the models need. `size` gives the pixels for a format.
+/// Width and height are linked to the format: changing one sets the other.
+/// Unlinked, the format is custom and they are set on their own.
 struct SizeFields: View {
     @Binding var width: Int
     @Binding var height: Int
     var size: (AspectRatio) -> (width: Int, height: Int) = { $0.size(for: .sdxl) }
+    @State private var link: SizeLink
+
+    init(
+        width: Binding<Int>, height: Binding<Int>,
+        size: @escaping (AspectRatio) -> (width: Int, height: Int) = { $0.size(for: .sdxl) }
+    ) {
+        _width = width
+        _height = height
+        self.size = size
+        _link = State(initialValue: SizeLink(width: width.wrappedValue, height: height.wrappedValue))
+    }
 
     var body: some View {
         // One row where it fits; in a narrow panel the fields go under the menu.
@@ -138,18 +151,31 @@ struct SizeFields: View {
         #if os(iOS)
             .keyboardType(.numberPad)
         #endif
+        .onChange(of: [width, height]) { old, new in
+            // Set from elsewhere (another preset, loaded settings): both
+            // sides changed, but not as an edit here would (linked: in the
+            // format; free: one side, or swapped). Take the size's format.
+            guard old[0] != new[0], old[1] != new[1] else { return }
+            let edited = link.isLinked ? link.fits(width: new[0], height: new[1]) : new == [old[1], old[0]]
+            if !edited { link = SizeLink(width: new[0], height: new[1]) }
+        }
     }
 
     private var format: some View {
-        Menu(AspectRatio.matching(width: width, height: height)?.label ?? "Custom") {
+        Menu(link.format?.label ?? "Custom") {
             ForEach([false, true], id: \.self) { portrait in
                 Section(portrait ? "Portrait" : "Landscape") {
                     ForEach(AspectRatio.allCases.filter { $0.isPortrait == portrait }, id: \.self) { format in
                         let s = size(format)
-                        Button("\(format.label)  \(s.width) × \(s.height)") { (width, height) = s }
+                        Button("\(format.label)  \(s.width) × \(s.height)") {
+                            link = SizeLink(format)
+                            (width, height) = s
+                        }
                     }
                 }
             }
+            Divider()
+            Button("Custom") { link = .free }
         }
         .fixedSize()
         .help("Picture format")
@@ -157,18 +183,36 @@ struct SizeFields: View {
 
     @ViewBuilder private var fields: some View {
         // Short labels: forms show them beside the fields, and side panels are narrow.
-        TextField("w", value: rounded($width), format: .number).frame(minWidth: 52)
-            .accessibilityLabel("Width")
-        Text("×").foregroundStyle(.secondary)
-        TextField("h", value: rounded($height), format: .number).frame(minWidth: 52)
-            .accessibilityLabel("Height")
-        Button("Swap", systemImage: "arrow.left.arrow.right") { (width, height) = (height, width) }
-            .labelStyle(.iconOnly)
-            .help("Swap width and height")
-    }
-
-    private func rounded(_ value: Binding<Int>) -> Binding<Int> {
-        Binding(get: { value.wrappedValue }, set: { value.wrappedValue = min(max(64, ($0 + 4) / 8 * 8), 4096) })
+        TextField(
+            "w",
+            value: Binding(get: { width }, set: { (width, height) = link.size(width: $0, height: height) }),
+            format: .number
+        )
+        .frame(minWidth: 52)
+        .accessibilityLabel("Width")
+        Toggle(
+            "Keep Format",
+            systemImage: "link",
+            isOn: Binding(
+                get: { link.isLinked },
+                set: { link = $0 ? .linked(width: width, height: height) : .free })
+        )
+        .toggleStyle(.button)
+        .labelStyle(.iconOnly)
+        .help(link.isLinked ? "Width and height keep the format; click to set them on their own" : "Keep the format")
+        TextField(
+            "h",
+            value: Binding(get: { height }, set: { (width, height) = link.size(height: $0, width: width) }),
+            format: .number
+        )
+        .frame(minWidth: 52)
+        .accessibilityLabel("Height")
+        Button("Swap", systemImage: "arrow.left.arrow.right") {
+            link = link.turned
+            (width, height) = (height, width)
+        }
+        .labelStyle(.iconOnly)
+        .help("Swap width and height")
     }
 }
 
