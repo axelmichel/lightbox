@@ -242,6 +242,50 @@ public final class GenerationModel {
         run(events) { _ in }
     }
 
+    /// Enlarge a gallery picture by `factor` with the upscale `model` (`nil`:
+    /// Lanczos only), with `refine` sampled again at that denoise with its
+    /// recipe and its preset as it is now. The result goes into the gallery.
+    public func upscale(_ item: GalleryItem, factor: Double, model: String?, refine: Double?, _ app: AppModel) {
+        guard !isRunning else { return }
+        guard let client = app.client else { return fail("Not connected to ComfyUI. Check the Settings.") }
+        guard let png = app.gallery.pngData(item.id) else { return fail("The picture's file is missing.") }
+        let preset = app.library.presets.first { $0.id == item.recipe.preset.id } ?? item.recipe.preset
+        let planned: Upscale.Run
+        switch Upscale.plan(
+            of: item, png: png, factor: factor, model: model, refine: refine, preset: preset,
+            rating: app.library.rating, catalog: app.catalog, server: app.serverAddress)
+        {
+        case .success(let r): planned = r
+        case .failure(let problem): return fail(problem.message)
+        }
+        totalSteps = refine == nil ? 0 : preset.steps
+        runRecord = nil
+        variantLabel = refine == nil ? "Upscaling" : "Upscaling and refining"
+        let gallery = app.gallery
+        let catalog = app.catalog
+        let events: AsyncThrowingStream<GenerationEvent, Error> =
+            switch planned.job {
+            case .plain(let request): client.upscale(request)
+            case .refined(let request): client.generate(request, catalog: catalog)
+            }
+        let labelled = AsyncThrowingStream<GenerationEvent, Error> { continuation in
+            let task = Task { @MainActor [weak self] in
+                defer { self?.variantLabel = nil }
+                do {
+                    for try await event in events {
+                        if case .finished(let images) = event { gallery.add(images.map { ($0.data, planned.recipe) }) }
+                        continuation.yield(event)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+        run(labelled) { _ in }
+    }
+
     /// What a run of the form sends, and what the gallery keeps of it.
     struct Prepared {
         /// The preset at the size used.
@@ -683,6 +727,8 @@ public final class GenerationModel {
         case "IPAdapterAdvanced", "ControlNetApplyAdvanced": "Applying the guides"
         case "KSampler", "SamplerCustomAdvanced": "Drawing"
         case "FaceDetailer": "Fixing faces and hands"
+        case "UpscaleModelLoader": "Loading the upscaler"
+        case "ImageUpscaleWithModel", "ImageScale": "Enlarging"
         default: nil
         }
     }

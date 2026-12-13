@@ -81,12 +81,17 @@ func requests() throws -> [(name: String, request: GenerationRequest)] {
     flux2Inpaint.inpaint = inpaint
     var flux2Variant = flux2
     flux2Variant.variation = variation
+    // Enlarged 2× and sampled again, in tiles.
+    var refined = base
+    (refined.width, refined.height, refined.batchSize) = (1664, 2432, 1)
+    refined.variation = variation
+    refined.variation?.upscale = ImageUpscale(model: "4x-made-up-upscaler.pth", width: 1664, height: 2432)
 
     return [
         ("checkpoint", checkpoint), ("checkpoint_guides_fixes", guided), ("checkpoint_union", union),
         ("checkpoint_inpaint", inpainted), ("checkpoint_variant", varied),
         ("flux", flux), ("zimage", zImage), ("flux2", flux2), ("flux2_edit", flux2Edit),
-        ("flux2_inpaint", flux2Inpaint), ("flux2_variant", flux2Variant),
+        ("flux2_inpaint", flux2Inpaint), ("flux2_variant", flux2Variant), ("checkpoint_refine", refined),
     ]
 }
 

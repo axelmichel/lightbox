@@ -53,6 +53,13 @@ public struct GenerationRecipe: Codable, Hashable, Sendable {
     /// it was allowed to change (the sampler's denoise, 0…1).
     public var variantOf: UUID?
     public var variantStrength: Double?
+    /// For an enlarged picture: the gallery picture it was made from, by
+    /// how much, with which upscale model ("lanczos" without one), and how
+    /// much it could change when it was sampled again (the denoise, 0…1).
+    public var upscaledFrom: UUID?
+    public var upscaleFactor: Double?
+    public var upscaleModel: String?
+    public var upscaleRefine: Double?
 
     public init(
         input: PromptInput, sent: ComposedPrompt, seed: Int, batchIndex: Int = 0, finish: FinishSettings,
@@ -92,6 +99,10 @@ public struct GenerationRecipe: Codable, Hashable, Sendable {
         server = try c.decodeIfPresent(String.self, forKey: .server)
         variantOf = try c.decodeIfPresent(UUID.self, forKey: .variantOf)
         variantStrength = try c.decodeIfPresent(Double.self, forKey: .variantStrength)
+        upscaledFrom = try c.decodeIfPresent(UUID.self, forKey: .upscaledFrom)
+        upscaleFactor = try c.decodeIfPresent(Double.self, forKey: .upscaleFactor)
+        upscaleModel = try c.decodeIfPresent(String.self, forKey: .upscaleModel)
+        upscaleRefine = try c.decodeIfPresent(Double.self, forKey: .upscaleRefine)
     }
 
     /// Labelled lines for the info panel, in reading order.
@@ -111,6 +122,12 @@ public struct GenerationRecipe: Codable, Hashable, Sendable {
         if let vae = p.vae, !vae.isEmpty { rows.append(("VAE", vae)) }
         if let variantStrength {
             rows.append(("Variant", "Changed by \(Int((variantStrength * 100).rounded()))%"))
+        }
+        if let upscaleFactor {
+            var text = upscaleFactor.formatted(.number.precision(.fractionLength(0...2))) + "×"
+            if let upscaleModel { text += upscaleModel == "lanczos" ? " (Lanczos)" : " with \(upscaleModel)" }
+            if let upscaleRefine { text += ", refined \(Int((upscaleRefine * 100).rounded()))%" }
+            rows.append(("Upscaled", text))
         }
         for l in sent.loras {
             let w = l.weight.formatted(.number.precision(.fractionLength(0...2)))

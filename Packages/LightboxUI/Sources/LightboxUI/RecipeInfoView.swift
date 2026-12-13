@@ -10,6 +10,7 @@ struct RecipeInfoView: View {
     @Environment(AppModel.self) private var app
     @State private var showSent = false
     @State private var makingVariants = false
+    @State private var upscaling = false
     /// The guide pictures, by file name.
     @State private var guideImages: [String: CGImage] = [:]
 
@@ -56,10 +57,18 @@ struct RecipeInfoView: View {
                     }
                     .buttonStyle(.bordered)
                     if !item.isCutOut {
-                        Button("Make Variants…", systemImage: "square.stack.3d.down.right") { makingVariants = true }
+                        HStack {
+                            Button("Make Variants…", systemImage: "square.stack.3d.down.right") {
+                                makingVariants = true
+                            }
                             .help("Pictures close to this one: it is sampled again with new seeds")
-                            .buttonStyle(.bordered)
-                            .disabled(app.generation.isRunning)
+                            Button("Upscale…", systemImage: "plus.magnifyingglass") {
+                                upscaling = true
+                            }
+                            .help("This picture enlarged, with finer detail if refined")
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(app.generation.isRunning)
                     }
                 }
 
@@ -94,6 +103,7 @@ struct RecipeInfoView: View {
             .padding()
         }
         .sheet(isPresented: $makingVariants) { VariantsSheet(item: item) }
+        .sheet(isPresented: $upscaling) { UpscaleSheet(item: item) }
         .task(id: item.id) {
             let store = app.gallery.store
             let recipe = item.recipe

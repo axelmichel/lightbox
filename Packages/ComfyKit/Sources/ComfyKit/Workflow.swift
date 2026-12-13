@@ -241,11 +241,47 @@ public struct VariationSource: Equatable, Sendable {
     public var filename: String
     /// The name after upload.
     public var imageName = ""
+    /// Enlarge the picture before it is encoded, so it is sampled again
+    /// at the new size (a hires fix). The request's size should be the same.
+    public var upscale: ImageUpscale?
 
-    public init(image: Data, denoise: Double, filename: String) {
+    public init(image: Data, denoise: Double, filename: String, upscale: ImageUpscale? = nil) {
         self.image = image
         self.denoise = denoise
         self.filename = filename
+        self.upscale = upscale
+    }
+}
+
+/// How to enlarge a picture: with an upscale model, which enlarges by its
+/// own factor (often 4×), then scaled to the exact size; or only scaled.
+public struct ImageUpscale: Equatable, Sendable {
+    /// In `upscale_models`; `nil` scales with Lanczos only.
+    public var model: String?
+    public var width: Int
+    public var height: Int
+
+    public init(model: String?, width: Int, height: Int) {
+        self.model = model
+        self.width = width
+        self.height = height
+    }
+}
+
+/// Enlarge a picture without sampling it again.
+public struct UpscaleRequest: Equatable, Sendable {
+    /// PNG.
+    public var image: Data
+    /// Base of the file name in ComfyUI's input folder.
+    public var filename: String
+    /// The name after upload.
+    public var imageName = ""
+    public var upscale: ImageUpscale
+
+    public init(image: Data, filename: String, upscale: ImageUpscale) {
+        self.image = image
+        self.filename = filename
+        self.upscale = upscale
     }
 }
 
@@ -537,6 +573,11 @@ public enum WorkflowBuilder {
         let latent: Output
         var denoise = 1.0
         let flux2 = r.split?.sampling == .flux2
+        // A picture enlarged to be sampled again may not fit the GPU's
+        // memory in one piece.
+        let tiled =
+            r.inpaint == nil && r.variation?.upscale != nil && catalog.hasTiledVAE
+            && r.width * r.height > tiledPixels
         if let source = r.inpaint {
             // The noise mask keeps the rest of the latent as it is, so any
             // checkpoint works and `denoise` below 1 keeps the shapes.
@@ -552,9 +593,17 @@ public enum WorkflowBuilder {
                 slot: 0)
             denoise = min(max(source.denoise, 0.05), 1)
         } else if let source = r.variation {
-            let pixels = g.add(NodeRole(.variation, .image), "LoadImage", ["image": .string(source.imageName)])
+            var pixels = Output(
+                node: g.add(NodeRole(.variation, .image), "LoadImage", ["image": .string(source.imageName)]), slot: 0)
+            if let upscale = source.upscale {
+                pixels = Self.upscale(&g, pixels, upscale, kind: .variation, main: NodeRole(.variation, .scale))
+            }
             latent = Output(
-                node: g.add(NodeRole(.variation), "VAEEncode", ["pixels": .link(pixels, 0), "vae": vae.input]),
+                node: tiled
+                    ? g.add(
+                        NodeRole(.variation), "VAEEncodeTiled", ["pixels": pixels.input, "vae": vae.input],
+                        defaultsFrom: catalog)
+                    : g.add(NodeRole(.variation), "VAEEncode", ["pixels": pixels.input, "vae": vae.input]),
                 slot: 0)
             denoise = min(max(source.denoise, 0.05), 1)
         } else {
@@ -603,7 +652,12 @@ public enum WorkflowBuilder {
             sampled = Output(node: id, slot: 0)
         }
         var image = Output(
-            node: g.add(NodeRole(.vaeDecode), "VAEDecode", ["samples": sampled.input, "vae": vae.input]), slot: 0)
+            node: tiled
+                ? g.add(
+                    NodeRole(.vaeDecode), "VAEDecodeTiled", ["samples": sampled.input, "vae": vae.input],
+                    defaultsFrom: catalog)
+                : g.add(NodeRole(.vaeDecode), "VAEDecode", ["samples": sampled.input, "vae": vae.input]),
+            slot: 0)
 
         // FaceDetailer samples with a KSampler, which Flux 2's schedule doesn't fit.
         let fixes: [(NodeRole.Kind, DetailerRequest?)] = flux2 ? [] : [(.faceFix, r.faceFix), (.handFix, r.handFix)]
@@ -629,6 +683,42 @@ public enum WorkflowBuilder {
                 .model: model, .clip: clip, .vae: vae, .positive: positive, .negative: negative, .latent: latent,
                 .image: image,
             ])
+    }
+
+    /// Above this many pixels an enlarged picture is encoded and decoded in tiles.
+    public static let tiledPixels = 1536 * 1024
+
+    /// The picture of `r` enlarged: LoadImage → (upscale model) → ImageScale
+    /// to the exact size → PreviewImage.
+    public static func upscale(_ r: UpscaleRequest) -> BuiltWorkflow {
+        var g = RoleRecorder()
+        let pixels = Output(
+            node: g.add(NodeRole(.upscale, .image), "LoadImage", ["image": .string(r.imageName)]), slot: 0)
+        let image = upscale(&g, pixels, r.upscale, kind: .upscale, main: NodeRole(.upscale))
+        g.add(NodeRole(.output), "PreviewImage", ["images": image.input])
+        return BuiltWorkflow(graph: g.graph, roles: g.roles, anchors: [.image: image])
+    }
+
+    /// `image` through the upscale model, if any, then scaled to the size;
+    /// the scaling node gets `main`, the others parts of `kind`.
+    static func upscale(
+        _ g: inout RoleRecorder, _ image: Output, _ u: ImageUpscale, kind: NodeRole.Kind, main: NodeRole
+    ) -> Output {
+        var image = image
+        if let model = u.model {
+            let loader = g.add(NodeRole(kind, .loader), "UpscaleModelLoader", ["model_name": .string(model)])
+            let id = g.add(
+                NodeRole(kind, .upscaler), "ImageUpscaleWithModel",
+                ["upscale_model": .link(loader, 0), "image": image.input])
+            image = Output(node: id, slot: 0)
+        }
+        let id = g.add(
+            main, "ImageScale",
+            [
+                "image": image.input, "upscale_method": .string("lanczos"), "width": .int(u.width),
+                "height": .int(u.height), "crop": .string("disabled"),
+            ])
+        return Output(node: id, slot: 0)
     }
 
     static func preprocess(

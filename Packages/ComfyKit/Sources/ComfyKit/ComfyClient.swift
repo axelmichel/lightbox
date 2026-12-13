@@ -198,6 +198,27 @@ public struct ComfyClient: Sendable {
         }
     }
 
+    /// Upload the picture of `request`, enlarge it and stream the progress
+    /// as `generate` does. Cancelling the consuming task cancels the prompt.
+    public func upscale(_ request: UpscaleRequest) -> AsyncThrowingStream<GenerationEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    continuation.yield(.uploading)
+                    var request = request
+                    request.imageName = try await upload(image: request.image, filename: "\(request.filename).png")
+                    for try await event in generate(WorkflowBuilder.upscale(request).graph) {
+                        continuation.yield(event)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     /// `request` with its pictures (guides, references, inpainting, variation) in
     /// ComfyUI's input folder, and their names set.
     public func uploadPictures(_ request: GenerationRequest) async throws -> GenerationRequest {

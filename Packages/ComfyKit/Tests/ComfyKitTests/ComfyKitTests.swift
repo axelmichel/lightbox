@@ -340,6 +340,88 @@ private func expectKnownInputs(_ g: WorkflowGraph, _ c: ComfyCatalog) throws {
     #expect(both.ids(of: "SetLatentNoiseMask").count == 1 && both.ids(of: "LoadImage").count == 1)
 }
 
+@Test func upscalesWithAModelThenToTheExactSize() throws {
+    let c = try kritaCatalog()
+    #expect(c.canScale && c.canUpscaleWithModel)
+    #expect(c.upscaleModels == ["4x-made-up-upscaler.pth"])
+    var r = UpscaleRequest(
+        image: Data([1]), filename: "upscale",
+        upscale: ImageUpscale(model: "4x-made-up-upscaler.pth", width: 1664, height: 2432))
+    r.imageName = "lightbox/upscale.png"
+    let built = WorkflowBuilder.upscale(r)
+    let g = built.graph
+    #expect(g.nodes.count == 5)
+    let load = try #require(g.ids(of: "LoadImage").first)
+    #expect(g.nodes[load]?.inputs["image"] == .string("lightbox/upscale.png"))
+    let loader = try #require(g.ids(of: "UpscaleModelLoader").first)
+    #expect(g.nodes[loader]?.inputs["model_name"] == .string("4x-made-up-upscaler.pth"))
+    let model = try #require(g.ids(of: "ImageUpscaleWithModel").first.flatMap { g.nodes[$0] })
+    #expect(link(model.inputs["upscale_model"]) == loader && link(model.inputs["image"]) == load)
+    // The model enlarges by its own factor; the scaling makes it the size asked for.
+    let scaleID = try #require(g.ids(of: "ImageScale").first)
+    let scale = try #require(g.nodes[scaleID])
+    #expect(link(scale.inputs["image"]) == g.ids(of: "ImageUpscaleWithModel").first)
+    #expect(scale.inputs["width"] == .int(1664) && scale.inputs["height"] == .int(2432))
+    #expect(scale.inputs["upscale_method"] == .string("lanczos"))
+    let output = try #require(g.ids(of: "PreviewImage").first.flatMap { g.nodes[$0] })
+    #expect(link(output.inputs["images"]) == scaleID)
+    #expect(built.roles[scaleID] == NodeRole(.upscale) && built.roles[loader] == NodeRole(.upscale, .loader))
+    #expect(Set(built.roles.keys) == Set(g.nodes.keys))
+    try expectKnownInputs(g, c)
+}
+
+@Test func upscalesWithoutAModel() throws {
+    let r = UpscaleRequest(
+        image: Data([1]), filename: "upscale", upscale: ImageUpscale(model: nil, width: 1248, height: 1824))
+    let g = WorkflowBuilder.upscale(r).graph
+    #expect(Set(g.nodes.values.map(\.classType)) == ["LoadImage", "ImageScale", "PreviewImage"])
+    let load = try #require(g.ids(of: "LoadImage").first)
+    let scale = try #require(g.ids(of: "ImageScale").first.flatMap { g.nodes[$0] })
+    #expect(link(scale.inputs["image"]) == load)
+    try expectKnownInputs(g, try kritaCatalog())
+}
+
+@Test func aRefinedVariantIsEnlargedBeforeItIsEncoded() throws {
+    let c = try kritaCatalog()
+    var r = request()
+    r.batchSize = 1
+    (r.width, r.height) = (1248, 1216)  // below the tiling limit
+    r.variation = VariationSource(
+        image: Data([1]), denoise: 0.3, filename: "refine",
+        upscale: ImageUpscale(model: "4x-made-up-upscaler.pth", width: 1248, height: 1216))
+    r.variation?.imageName = "lightbox/refine.png"
+    let g = WorkflowBuilder.txt2img(r, catalog: c)
+    let load = try #require(g.ids(of: "LoadImage").first)
+    let model = try #require(g.ids(of: "ImageUpscaleWithModel").first)
+    #expect(link(g.nodes[model]?.inputs["image"]) == load)
+    let scale = try #require(g.ids(of: "ImageScale").first)
+    #expect(link(g.nodes[scale]?.inputs["image"]) == model)
+    let encode = try #require(g.ids(of: "VAEEncode").first)
+    #expect(link(g.nodes[encode]?.inputs["pixels"]) == scale)
+    let sampler = try #require(g.ids(of: "KSampler").first.flatMap { g.nodes[$0] })
+    #expect(link(sampler.inputs["latent_image"]) == encode)
+    #expect(sampler.inputs["denoise"] == .double(0.3))
+    #expect(g.ids(of: "VAEEncodeTiled").isEmpty && g.ids(of: "VAEDecodeTiled").isEmpty)
+    try expectKnownInputs(g, c)
+
+    // Larger, it is encoded and decoded in tiles where the server can.
+    (r.width, r.height) = (1664, 2432)
+    r.variation?.upscale = ImageUpscale(model: nil, width: 1664, height: 2432)
+    let large = WorkflowBuilder.txt2img(r, catalog: c)
+    #expect(large.ids(of: "VAEEncode").isEmpty && large.ids(of: "VAEDecode").isEmpty)
+    let tiled = try #require(large.ids(of: "VAEEncodeTiled").first)
+    #expect(link(large.nodes[tiled]?.inputs["pixels"]) == large.ids(of: "ImageScale").first)
+    #expect(large.ids(of: "VAEDecodeTiled").count == 1 && large.ids(of: "UpscaleModelLoader").isEmpty)
+    try expectKnownInputs(large, c)
+    var old = c
+    old.nodes["VAEEncodeTiled"] = nil
+    #expect(WorkflowBuilder.txt2img(r, catalog: old).ids(of: "VAEEncode").count == 1)
+
+    // A plain variant has neither.
+    r.variation?.upscale = nil
+    #expect(WorkflowBuilder.txt2img(r, catalog: c).ids(of: "ImageScale").isEmpty)
+}
+
 @Test func buildsGuidesAndChainsThem() throws {
     let c = try kritaCatalog()
     let pose = try ControlResolver.resolve(.depth, arch: .sdxl, catalog: c).get()  // union

@@ -31,29 +31,17 @@ enum Variants {
             .failure(GenerationModel.Problem(message: message))
         }
         let recipe = item.recipe
-        if item.isCutOut { return fail("A cut-out has no background to start from; make variants of its original.") }
-        if preset.usesTemplate {
-            return fail("Variants don't work yet with presets made from a ComfyUI workflow.")
+        if let problem = problem(sampling: item, preset: preset, catalog: catalog, to: "make variants") {
+            return fail(problem)
         }
-        if preset.checkpoint.isEmpty {
-            return fail("This picture wasn't generated, so there are no settings to make variants with.")
-        }
-        if let problem = preset.problem(with: catalog) { return fail(problem) }
-        if !catalog.nodes.isEmpty, !(catalog.has("LoadImage") && catalog.has("VAEEncode")) {
-            return fail("The ComfyUI server can't start from a picture: it lacks LoadImage or VAEEncode.")
-        }
-        var preset = preset
         // The picture is encoded at its own size.
-        (preset.width, preset.height) = (item.width, item.height)
-        let input = PromptInput(
-            preset: preset, prompt: recipe.prompt, negative: recipe.negative, extraLoras: recipe.extraLoras,
-            modifiers: recipe.modifiers, rating: rating)
+        let input: PromptInput
         let prompt: ComposedPrompt
-        do {
-            prompt = try compose(input)
-        } catch {
-            return fail(error.description)
+        switch composed(item, preset: preset, width: item.width, height: item.height, rating: rating) {
+        case .success(let r): (input, prompt) = r
+        case .failure(let problem): return .failure(problem)
         }
+        let preset = input.preset
         // The fixes the original had, where they still can run.
         let canFix = catalog.hasDetailer && preset.family != .flux2
         let faceDetector = canFix && recipe.faceDetector != nil ? catalog.faceDetector : nil
@@ -79,5 +67,40 @@ enum Variants {
                     variation: VariationSource(image: png, denoise: strength, filename: filename))
                 return Run(request: request, recipe: own)
             })
+    }
+
+    /// Why `item` can't be sampled again with `preset` (the recipe's preset
+    /// as it is now) `to` do something, `nil` if it can.
+    static func problem(sampling item: GalleryItem, preset: GenerationPreset, catalog: ComfyCatalog, to verb: String)
+        -> String?
+    {
+        if item.isCutOut { return "A cut-out has no background to start from; use its original." }
+        if preset.usesTemplate { return "Lightbox can't \(verb) yet with presets made from a ComfyUI workflow." }
+        if preset.checkpoint.isEmpty {
+            return "This picture wasn't generated, so there are no settings to \(verb) with."
+        }
+        if let problem = preset.problem(with: catalog) { return problem }
+        if !catalog.nodes.isEmpty, !(catalog.has("LoadImage") && catalog.has("VAEEncode")) {
+            return "The ComfyUI server can't start from a picture: it lacks LoadImage or VAEEncode."
+        }
+        return nil
+    }
+
+    /// The recipe's prompt with `preset` at `width`×`height`, composed and so
+    /// checked by the guard with the current `rating`.
+    static func composed(
+        _ item: GalleryItem, preset: GenerationPreset, width: Int, height: Int, rating: ContentRating
+    ) -> Result<(PromptInput, ComposedPrompt), GenerationModel.Problem> {
+        var preset = preset
+        (preset.width, preset.height) = (width, height)
+        let recipe = item.recipe
+        let input = PromptInput(
+            preset: preset, prompt: recipe.prompt, negative: recipe.negative, extraLoras: recipe.extraLoras,
+            modifiers: recipe.modifiers, rating: rating)
+        do {
+            return .success((input, try compose(input)))
+        } catch {
+            return .failure(GenerationModel.Problem(message: error.description))
+        }
     }
 }

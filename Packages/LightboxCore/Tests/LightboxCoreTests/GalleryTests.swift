@@ -140,6 +140,27 @@ private let png = Data(
     #expect(old.variantOf == nil && old.variantStrength == nil)
 }
 
+@Test func upscaledPicturesRememberHowTheyWereMade() throws {
+    var r = try recipe()
+    #expect(!r.details.contains { $0.label == "Upscaled" })
+    let original = UUID()
+    (r.upscaledFrom, r.upscaleFactor, r.upscaleModel) = (original, 2, "4x-made-up-upscaler.pth")
+    #expect(r.details.contains { $0.label == "Upscaled" && $0.value == "2× with 4x-made-up-upscaler.pth" })
+    (r.upscaleFactor, r.upscaleModel, r.upscaleRefine) = (1.5, "lanczos", 0.3)
+    // The factor in the user's locale ("1,5" in German).
+    let factor = 1.5.formatted(.number.precision(.fractionLength(0...2)))
+    #expect(r.details.contains { $0.label == "Upscaled" && $0.value == "\(factor)× (Lanczos), refined 30%" })
+    let data = try JSONEncoder.gallery.encode(r)
+    let read = try JSONDecoder.gallery.decode(GenerationRecipe.self, from: data)
+    #expect(read == r && read.upscaledFrom == original && read.upscaleRefine == 0.3)
+
+    var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    for key in ["upscaledFrom", "upscaleFactor", "upscaleModel", "upscaleRefine"] { object[key] = nil }
+    let old = try JSONDecoder.gallery.decode(
+        GenerationRecipe.self, from: try JSONSerialization.data(withJSONObject: object))
+    #expect(old.upscaledFrom == nil && old.upscaleFactor == nil && old.upscaleModel == nil && old.upscaleRefine == nil)
+}
+
 @Test func recipesKeepTheirStyles() throws {
     let film = try #require(StyleModifier.builtIns.first { $0.category == .film })
     let input = PromptInput(

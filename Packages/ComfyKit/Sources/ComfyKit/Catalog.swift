@@ -175,6 +175,8 @@ public struct ComfyCatalog: Equatable, Sendable {
     public var clipVisions: [String] { options("CLIPVisionLoader", "clip_name") }
     /// Impact Pack detectors such as "bbox/face_yolov8m.pt".
     public var detectors: [String] { options("UltralyticsDetectorProvider", "model_name") }
+    /// ESRGAN-style models such as "4x-UltraSharp.pth".
+    public var upscaleModels: [String] { options("UpscaleModelLoader", "model_name") }
 
     // MARK: - Features
 
@@ -202,6 +204,13 @@ public struct ComfyCatalog: Equatable, Sendable {
     public var canInpaint: Bool {
         has("LoadImage") && has("LoadImageMask") && has("VAEEncode") && has("SetLatentNoiseMask")
     }
+
+    /// Scaling a picture to a size (core nodes, but checked like the rest).
+    public var canScale: Bool { has("LoadImage") && has("ImageScale") }
+    /// Enlarging a picture with an upscale model.
+    public var canUpscaleWithModel: Bool { has("UpscaleModelLoader") && has("ImageUpscaleWithModel") }
+    /// The tiled VAE nodes, for pictures too large to encode or decode at once.
+    public var hasTiledVAE: Bool { has("VAEEncodeTiled") && has("VAEDecodeTiled") }
 
     /// Editing a picture by instruction with an edit model (Flux 2).
     public var canEditWithReference: Bool { has("ReferenceLatent") && has("LoadImage") && has("VAEEncode") }

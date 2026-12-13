@@ -9,12 +9,14 @@ public struct NodeRole: Hashable, Sendable, CustomStringConvertible {
         case checkpoint, diffusionModel, textEncoders, vae, lora, shift, clipSkip
         case positive, guidance, reference, negative
         case guide, latent, inpaint, variation, sampler, vaeDecode, faceFix, handFix, output
+        /// The scaling of a graph that only enlarges a picture.
+        case upscale
     }
 
     /// A helper node of a role made of several; the main node has none.
     public enum Part: String, CaseIterable, Sendable {
         case image, extract, loader, unionType, clipVision, encode, mask
-        case noise, guider, select, scheduler, sigmas, detector
+        case noise, guider, select, scheduler, sigmas, detector, upscaler, scale
     }
 
     public var kind: Kind
