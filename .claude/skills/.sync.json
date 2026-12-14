@@ -1,0 +1,14 @@
+{
+  "atomic-commit": {
+    "source": "atomic-commit",
+    "hash": "5b4e4cd77a508230"
+  },
+  "scope-lock": {
+    "source": "scope-lock",
+    "hash": "9a762bea410508b6"
+  },
+  "adr": {
+    "source": "adr",
+    "hash": "89ef2587481f4c0c"
+  }
+}

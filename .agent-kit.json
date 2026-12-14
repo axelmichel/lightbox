@@ -1,0 +1,169 @@
+{
+  "skills": [
+    "atomic-commit",
+    "scope-lock",
+    "adr"
+  ],
+  "language": "en",
+  "models": {
+    "small": "inkling-2-mini",
+    "medium": "gemma4:26b"
+  },
+  "tasks": {
+    "commit-msg": {
+      "language": "en",
+      "convention": "English. The subject is a plain sentence that says what changes for the app, optionally prefixed with the area and a colon (e.g. 'Node editor: add, move and delete reroutes', 'ComfyKit: fill a workflow template with a generation's values', 'Upscale gallery pictures, optionally refining them'). No type prefixes such as feat: or fix:. No trailing period.",
+      "body_prefix": "- "
+    },
+    "diff-classify": {
+      "language": "de",
+      "enums": {
+        "areas": [
+          "ComfyKit",
+          "LightboxCore",
+          "LightboxUI",
+          "Node editor",
+          "Composition",
+          "Gallery",
+          "Presets",
+          "Detection",
+          "Content guard",
+          "Build",
+          "Docs",
+          "Tests"
+        ]
+      }
+    }
+  },
+  "ignore": [
+    "App/AppIcon.icon/**",
+    "Design/**",
+    "**/Fixtures/**/*.json",
+    "**/*.png",
+    "**/*.jpg"
+  ],
+  "adr_dir": "docs/adr",
+  "checks": [
+    {
+      "name": "swift-format",
+      "run": "swift format lint -r App Packages",
+      "when": [
+        "pre-commit",
+        "full"
+      ],
+      "paths": [
+        "**/*.swift",
+        ".swift-format"
+      ]
+    },
+    {
+      "name": "forbidden-imports",
+      "run": "python3 {kit}/bin/guard.py forbidden",
+      "when": [
+        "pre-commit"
+      ]
+    },
+    {
+      "name": "private-terms",
+      "run": "python3 {kit}/bin/guard.py private-terms",
+      "when": [
+        "pre-commit"
+      ]
+    },
+    {
+      "name": "adr",
+      "run": "python3 {kit}/bin/adr.py check --staged",
+      "when": [
+        "pre-commit"
+      ],
+      "paths": [
+        "docs/adr/**"
+      ]
+    },
+    {
+      "name": "test-core",
+      "run": "cd Packages/LightboxCore && swift test",
+      "when": [
+        "full"
+      ]
+    },
+    {
+      "name": "test-comfykit",
+      "run": "cd Packages/ComfyKit && swift test",
+      "when": [
+        "full"
+      ]
+    },
+    {
+      "name": "test-ui",
+      "run": "cd Packages/LightboxUI && swift test",
+      "when": [
+        "full"
+      ]
+    },
+    {
+      "name": "build-macos",
+      "run": "xcodebuild -project Lightbox.xcodeproj -scheme Lightbox -destination 'platform=macOS' build -quiet",
+      "when": [
+        "full"
+      ]
+    },
+    {
+      "name": "build-ios",
+      "run": "xcodebuild -project Lightbox.xcodeproj -scheme Lightbox -destination 'generic/platform=iOS Simulator' build -quiet",
+      "when": [
+        "full"
+      ]
+    }
+  ],
+  "forbidden": [
+    {
+      "name": "no-swiftui-in-core",
+      "paths": [
+        "Packages/ComfyKit/Sources/**",
+        "Packages/LightboxCore/Sources/**"
+      ],
+      "pattern": "^\\s*import\\s+SwiftUI\\b",
+      "message": "ADR-0001: ComfyKit und LightboxCore benutzen kein SwiftUI"
+    },
+    {
+      "name": "no-sibling-import",
+      "paths": [
+        "Packages/ComfyKit/Sources/**"
+      ],
+      "pattern": "^\\s*import\\s+(LightboxCore|LightboxUI)\\b",
+      "message": "ADR-0001: ComfyKit hängt von nichts ab"
+    },
+    {
+      "name": "no-sibling-import",
+      "paths": [
+        "Packages/LightboxCore/Sources/**"
+      ],
+      "pattern": "^\\s*import\\s+(ComfyKit|LightboxUI)\\b",
+      "message": "ADR-0001: LightboxCore hängt nicht von ComfyKit oder LightboxUI ab"
+    }
+  ],
+  "escalation": {
+    "always_high": [
+      "project.yml",
+      "Config/**",
+      "Packages/*/Package.swift",
+      "Packages/LightboxCore/Sources/LightboxCore/Guard.swift",
+      "Packages/LightboxCore/Sources/LightboxCore/Compose.swift",
+      "Packages/LightboxCore/Sources/LightboxCore/StyleModifier.swift",
+      "Packages/LightboxUI/Sources/LightboxUI/GraphSend.swift",
+      "Packages/ComfyKit/Tests/ComfyKitTests/Fixtures/built/**",
+      "docs/GALLERY_FORMAT.md"
+    ],
+    "must_change_together": [
+      [
+        "docs/GALLERY_FORMAT.md",
+        "Packages/LightboxCore/Sources/LightboxCore/Gallery.swift"
+      ],
+      [
+        "Lightbox.xcodeproj/**",
+        "project.yml"
+      ]
+    ]
+  }
+}

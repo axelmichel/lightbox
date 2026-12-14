@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git commit --no-verify:*)",
+      "Bash(git commit -n:*)",
+      "Bash(AGENT_KIT_SKIP=1:*)",
+      "Bash(git push:*)",
+      "Bash(python3 ../agent-skills/kit/bin/adr.py accept:*)",
+      "Bash(python3 ../agent-skills/kit/bin/adr.py supersede:*)",
+      "Bash(../agent-skills/kit/install-hooks.sh:*)",
+      "Edit(./.agent-kit.json)",
+      "Edit(./.agent-kit/**)",
+      "Edit(./.git/hooks/**)"
+    ]
+  }
+}

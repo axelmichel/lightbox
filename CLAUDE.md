@@ -48,3 +48,20 @@ A Swift/SwiftUI app for Mac and iPad that generates pictures with a ComfyUI serv
 - `WorkflowImport` turns a ComfyUI workflow (API or UI format) into a preset; it doesn't run the graph. UI-format widget values have no names in the file; `widgetNames` lists their order for the nodes it reads. Add new nodes there, with a test.
 - Guides are chosen by purpose (`ControlKind`). `ControlResolver` maps a kind and architecture to models by file name; `ModelFamily.arch` (`GuideInfo.swift`) maps a preset's family to an architecture. Add new models in `ControlResolver`, with a test in `resolvesGuidesByPurpose`.
 - ComfyKit has no app-specific code. Lightbox added `uploadFolder`, `modelMetadata`, inpainting (`InpaintSource`, `canInpaint`) and split models (`SplitModelRequest`, `diffusionModels`, `textEncoders`).
+
+## Decisions (docs/adr)
+- Architecture decisions are ADRs in `docs/adr/` (index: `docs/adr/README.md`). Before changing code in an area, run `python3 ../agent-skills/kit/bin/adr.py for-paths <files you will touch>` and follow the "For agents" part of every ADR it prints.
+- Never edit an accepted ADR and never set a status by hand. To propose a change of decision, use the `adr` skill (`/adr`); it creates a new ADR with status `proposed`. Only Axel accepts.
+- If your change contradicts an accepted ADR, stop and say which one before writing code.
+
+## Checks
+- Pre-commit hooks (agent-kit) run swift-format, the import rules from ADR-0001, the private-terms list and the ADR check. Don't bypass them (`--no-verify`, `AGENT_KIT_SKIP`).
+- Before handing a step over for acceptance: `python3 ../agent-skills/kit/bin/gates.py full` (tests of all three packages, macOS and iOS builds).
+
+# Commits
+
+Before any `git commit` — including "commit", `/commit`, writing a commit message, or splitting changes — use the `atomic-commit` skill (`.claude/skills/atomic-commit/SKILL.md`) and follow its hard gates.
+
+# Implementation
+
+Before editing product code for a feature, bugfix, or UI/UX iteration — including follow-ups in a long fix thread — use the `scope-lock` skill (`.claude/skills/scope-lock/SKILL.md`) and follow its hard gates (scope card, freeze settled work, one concern, verify, stop).
