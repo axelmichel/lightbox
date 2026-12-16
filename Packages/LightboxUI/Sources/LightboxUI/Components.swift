@@ -125,6 +125,13 @@ struct SizeFields: View {
     @Binding var height: Int
     var size: (AspectRatio) -> (width: Int, height: Int) = { $0.size(for: .sdxl) }
     @State private var link: SizeLink
+    /// The numbers being typed. They are rounded and the linked side set
+    /// only when editing ends, so a half-typed "1" never becomes 64.
+    @State private var typedWidth: Int?
+    @State private var typedHeight: Int?
+    @FocusState private var focus: Side?
+
+    private enum Side { case width, height }
 
     init(
         width: Binding<Int>, height: Binding<Int>,
@@ -134,6 +141,8 @@ struct SizeFields: View {
         _height = height
         self.size = size
         _link = State(initialValue: SizeLink(width: width.wrappedValue, height: height.wrappedValue))
+        _typedWidth = State(initialValue: width.wrappedValue)
+        _typedHeight = State(initialValue: height.wrappedValue)
     }
 
     var body: some View {
@@ -159,6 +168,25 @@ struct SizeFields: View {
             let edited = link.isLinked ? link.fits(width: new[0], height: new[1]) : new == [old[1], old[0]]
             if !edited { link = SizeLink(width: new[0], height: new[1]) }
         }
+        .onChange(of: [width, height]) { _, new in (typedWidth, typedHeight) = (new[0], new[1]) }
+        .onChange(of: focus) { old, _ in
+            if let old { commit(old) }
+        }
+    }
+
+    /// Applies the number typed into `side`: rounded, and with the other
+    /// side following while linked. An emptied field gets its value back.
+    private func commit(_ side: Side) {
+        // The other field may be being typed in already; a changed size
+        // reaches both through `onChange`.
+        switch side {
+        case .width:
+            if let typed = typedWidth, typed != width { (width, height) = link.size(width: typed, height: height) }
+            typedWidth = width
+        case .height:
+            if let typed = typedHeight, typed != height { (width, height) = link.size(height: typed, width: width) }
+            typedHeight = height
+        }
     }
 
     private var format: some View {
@@ -183,13 +211,7 @@ struct SizeFields: View {
 
     @ViewBuilder private var fields: some View {
         // Short labels: forms show them beside the fields, and side panels are narrow.
-        TextField(
-            "w",
-            value: Binding(get: { width }, set: { (width, height) = link.size(width: $0, height: height) }),
-            format: .number
-        )
-        .frame(minWidth: 52)
-        .accessibilityLabel("Width")
+        number($typedWidth, .width, "w", "Width")
         Toggle(
             "Keep Format",
             systemImage: "link",
@@ -200,19 +222,21 @@ struct SizeFields: View {
         .toggleStyle(.button)
         .labelStyle(.iconOnly)
         .help(link.isLinked ? "Width and height keep the format; click to set them on their own" : "Keep the format")
-        TextField(
-            "h",
-            value: Binding(get: { height }, set: { (width, height) = link.size(height: $0, width: width) }),
-            format: .number
-        )
-        .frame(minWidth: 52)
-        .accessibilityLabel("Height")
+        number($typedHeight, .height, "h", "Height")
         Button("Swap", systemImage: "arrow.left.arrow.right") {
             link = link.turned
             (width, height) = (height, width)
         }
         .labelStyle(.iconOnly)
         .help("Swap width and height")
+    }
+
+    private func number(_ value: Binding<Int?>, _ side: Side, _ label: String, _ name: String) -> some View {
+        TextField(label, value: value, format: .number.grouping(.never))
+            .frame(minWidth: 52)
+            .focused($focus, equals: side)
+            .onSubmit { commit(side) }
+            .accessibilityLabel(name)
     }
 }
 
