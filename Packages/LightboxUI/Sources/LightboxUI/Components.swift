@@ -210,8 +210,9 @@ struct SizeFields: View {
     }
 
     @ViewBuilder private var fields: some View {
-        // Short labels: forms show them beside the fields, and side panels are narrow.
-        number($typedWidth, .width, "w", "Width")
+        // The letter after its number: forms would put a field's own label far to its left.
+        number($typedWidth, .width, "Width")
+        Text("w").foregroundStyle(.secondary)
         Toggle(
             "Keep Format",
             systemImage: "link",
@@ -222,7 +223,8 @@ struct SizeFields: View {
         .toggleStyle(.button)
         .labelStyle(.iconOnly)
         .help(link.isLinked ? "Width and height keep the format; click to set them on their own" : "Keep the format")
-        number($typedHeight, .height, "h", "Height")
+        number($typedHeight, .height, "Height")
+        Text("h").foregroundStyle(.secondary)
         Button("Swap", systemImage: "arrow.left.arrow.right") {
             link = link.turned
             (width, height) = (height, width)
@@ -231,9 +233,12 @@ struct SizeFields: View {
         .help("Swap width and height")
     }
 
-    private func number(_ value: Binding<Int?>, _ side: Side, _ label: String, _ name: String) -> some View {
-        TextField(label, value: value, format: .number.grouping(.never))
-            .frame(minWidth: 52)
+    private func number(_ value: Binding<Int?>, _ side: Side, _ name: String) -> some View {
+        TextField(name, value: value, format: .number.grouping(.never))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .multilineTextAlignment(.trailing)
+            .frame(width: 64)
             .focused($focus, equals: side)
             .onSubmit { commit(side) }
             .accessibilityLabel(name)
