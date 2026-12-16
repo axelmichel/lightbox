@@ -105,9 +105,10 @@ struct GenerateView: View {
                             get: { gen.size == nil },
                             set: { gen.size = $0 ? nil : ImageSize(width: preset.width, height: preset.height) }))
                     if let size = gen.size {
+                        // Read the size live: the fields set both sides at once.
                         SizeFields(
-                            width: Binding(get: { size.width }, set: { gen.size?.width = $0 }),
-                            height: Binding(get: { size.height }, set: { gen.size?.height = $0 }),
+                            width: Binding(get: { gen.size?.width ?? size.width }, set: { gen.size?.width = $0 }),
+                            height: Binding(get: { gen.size?.height ?? size.height }, set: { gen.size?.height = $0 }),
                             size: { $0.size(for: preset.family) })
                     }
                 }

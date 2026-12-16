@@ -303,11 +303,12 @@ private struct CanvasInspector: View {
                 text: Binding(get: { c.name }, set: { name in doc.change("Rename", undo: nil) { $0.name = name } }))
             // The format menu leads the row; a label beside it doesn't fit the panel.
             SizeFields(
+                // Read the size live: the fields set both sides at once.
                 width: Binding(
-                    get: { c.width },
+                    get: { doc.composition.width },
                     set: { w in doc.change("Canvas Size", undo: undo) { $0.setCanvas(width: w, height: $0.height) } }),
                 height: Binding(
-                    get: { c.height },
+                    get: { doc.composition.height },
                     set: { h in doc.change("Canvas Size", undo: undo) { $0.setCanvas(width: $0.width, height: h) } }),
                 size: { $0.size(area: c.width * c.height, step: 8) }
             )
